@@ -1,0 +1,83 @@
+#!/bin/bash
+
+# ==========================================
+# Flutter Deploy Kit - CLI
+# ==========================================
+
+# Resolve symlinks para que o kit funcione instalado no PATH.
+FDK_SOURCE="${BASH_SOURCE[0]}"
+while [[ -L "$FDK_SOURCE" ]]; do
+  FDK_DIR="$(cd -P "$(dirname "$FDK_SOURCE")" && pwd)"
+  FDK_SOURCE="$(readlink "$FDK_SOURCE")"
+  [[ "$FDK_SOURCE" != /* ]] && FDK_SOURCE="$FDK_DIR/$FDK_SOURCE"
+done
+FDK_ROOT="$(cd -P "$(dirname "$FDK_SOURCE")/.." && pwd)"
+
+source "$FDK_ROOT/lib/core.sh"
+source "$FDK_ROOT/lib/doctor.sh"
+source "$FDK_ROOT/lib/init.sh"
+source "$FDK_ROOT/lib/build.sh"
+
+FDK_VERSION="0.1.0"
+
+fdk_help() {
+  cat <<'HELP'
+
+Flutter Deploy Kit
+
+Uso:
+
+  flutter-deploy <comando>
+
+Comandos:
+
+  init              Inicializa um projeto Flutter
+  doctor            Diagnostica o ambiente de publicação
+  build android      Gera o App Bundle Android (.aab)
+  version            Exibe a versão do kit
+  help               Exibe esta ajuda
+
+Exemplos:
+
+  flutter-deploy init
+  flutter-deploy doctor
+  flutter-deploy build android
+  flutter-deploy version
+
+HELP
+}
+
+case "${1:-help}" in
+  init)
+    fdk_init
+    ;;
+
+  doctor)
+    fdk_doctor
+    ;;
+
+  build)
+    if [[ "${2:-}" == "android" ]]; then
+      shift 2
+      fdk_build_android "$@"
+    else
+      fdk_error "Plataforma inválida ou não informada."
+      fdk_info "Uso: flutter-deploy build android"
+      exit 1
+    fi
+    ;;
+
+  version)
+    echo "Flutter Deploy Kit v$FDK_VERSION"
+    ;;
+
+  help|-h|--help)
+    fdk_help
+    ;;
+
+  *)
+    fdk_error "Comando desconhecido: $1"
+    fdk_help
+    exit 1
+    ;;
+esac

@@ -1,0 +1,317 @@
+#!/bin/bash
+
+# ==========================================
+# Flutter Deploy Kit - Build
+# ==========================================
+
+# Gera um artefato Android e o copia para o diretório de saída.
+# Uso: fdk_build_artifact <apk|aab> <output_dir> <app_name>
+fdk_build_artifact() {
+  local kind="$1"
+  local output_dir="$2"
+  local app_name="$3"
+
+  local label source_file
+  local -a build_cmd
+
+  case "$kind" in
+    apk)
+      label="APK"
+      build_cmd=(flutter build apk --release)
+      source_file="build/app/outputs/flutter-apk/app-release.apk"
+      ;;
+    aab)
+      label="App Bundle"
+      build_cmd=(flutter build appbundle --release)
+      source_file="build/app/outputs/bundle/release/app-release.aab"
+      ;;
+    *)
+      fdk_error "Tipo de artefato desconhecido: $kind"
+      return 1
+      ;;
+  esac
+
+  fdk_section "Build $label"
+  fdk_info "Gerando $label release..."
+
+  if ! "${build_cmd[@]}"; then
+    fdk_error "Falha ao gerar $label."
+    return 1
+  fi
+
+  if [[ ! -f "$source_file" ]]; then
+    fdk_warning "Build concluído, mas $label não foi localizado."
+    fdk_info "Verifique: $source_file"
+    return 1
+  fi
+
+  fdk_success "$label gerado com sucesso!"
+
+  local output_file="$output_dir/$kind/$(basename "$source_file")"
+
+  if ! mkdir -p "$output_dir/$kind"; then
+    fdk_error "Não foi possível criar o diretório de saída de $label."
+    return 1
+  fi
+
+  if ! cp "$source_file" "$output_file"; then
+    fdk_error "Falha ao copiar $label para dist."
+    return 1
+  fi
+
+  fdk_success "$label copiado para dist!"
+  fdk_info "Aplicativo: $app_name"
+  fdk_info "Origem: $source_file"
+  fdk_info "Destino: $output_file"
+  fdk_info "Tamanho: $(du -h "$output_file" | awk '{print $1}')"
+  fdk_info "Data: $(date '+%d/%m/%Y %H:%M:%S')"
+}
+
+fdk_build_android() {
+  fdk_section "Flutter Deploy Kit - Android Build"
+
+  local caller_dir="$PWD"
+  local app_dir=""
+  local candidates=()
+
+  # Configuração opcional do projeto (.flutter-deploy/config).
+  fdk_config_load || true
+
+  local dist_root="${FDK_CONFIG_OUTPUT_DIR:-dist}"
+
+  # ==========================================
+  # Detecta o aplicativo Flutter
+  # ==========================================
+
+  if [[ -n "${FDK_CONFIG_APP_DIR:-}" ]]; then
+    if [[ -d "$FDK_CONFIG_APP_DIR" && -f "$FDK_CONFIG_APP_DIR/pubspec.yaml" && -d "$FDK_CONFIG_APP_DIR/android" ]]; then
+      app_dir="$FDK_CONFIG_APP_DIR"
+      fdk_info "APP_DIR definido em .flutter-deploy/config: $app_dir"
+    else
+      fdk_error "APP_DIR configurado não é um app Flutter válido: $FDK_CONFIG_APP_DIR"
+      return 1
+    fi
+
+  # Projeto Flutter convencional
+  elif [[ -f "pubspec.yaml" && -d "android" ]]; then
+    app_dir="."
+
+  # Aplicativos em monorepos com estrutura apps/
+  elif [[ -d "apps" ]]; then
+    local dir
+
+    for dir in apps/*; do
+      if [[ -d "$dir" && -f "$dir/pubspec.yaml" && -d "$dir/android" ]]; then
+        candidates+=("$dir")
+      fi
+    done
+
+    if [[ ${#candidates[@]} -eq 0 ]]; then
+      fdk_error "Nenhum aplicativo Flutter com Android foi localizado."
+      fdk_info "Esperado: android/ ou apps/<app>/android."
+      return 1
+
+    elif [[ ${#candidates[@]} -gt 1 ]]; then
+      fdk_error "Mais de um aplicativo Flutter foi encontrado."
+      fdk_info "Defina APP_DIR em .flutter-deploy/config para escolher um."
+
+      for dir in "${candidates[@]}"; do
+        fdk_info "Encontrado: $dir"
+      done
+
+      return 1
+    else
+      app_dir="${candidates[0]}"
+    fi
+
+  else
+    fdk_error "Nenhum aplicativo Flutter com Android foi localizado."
+    fdk_info "Esperado: android/ ou apps/<app>/android."
+    return 1
+  fi
+
+  fdk_success "Aplicativo localizado: $app_dir"
+
+  # ==========================================
+  # Interpretação dos argumentos
+  # ==========================================
+
+  local dry_run=false
+  local build_type=""
+  local arg
+  local format_selected=false
+
+  for arg in "$@"; do
+    case "$arg" in
+      --dry-run)
+        dry_run=true
+        ;;
+
+      --apk|--aab|--both)
+        if [[ "$format_selected" == true ]]; then
+          fdk_error "Informe apenas um tipo de build."
+          return 1
+        fi
+
+        format_selected=true
+
+        case "$arg" in
+          --apk)  build_type="apk" ;;
+          --aab)  build_type="aab" ;;
+          --both) build_type="both" ;;
+        esac
+        ;;
+
+      *)
+        fdk_error "Argumento desconhecido: $arg"
+        return 1
+        ;;
+    esac
+  done
+
+  # ==========================================
+  # Menu interativo
+  # ==========================================
+
+  if [[ -z "$build_type" ]]; then
+
+    if [[ ! -t 0 ]]; then
+      fdk_error "Entrada interativa indisponível."
+      fdk_info "Informe o tipo de build: --apk, --aab ou --both."
+      return 1
+    fi
+
+    fdk_section "Tipo de Build"
+
+    echo ""
+    echo "  [1] APK"
+    echo "  [2] App Bundle (AAB)"
+    echo "  [3] APK + App Bundle"
+    echo "  [4] Cancelar"
+    echo ""
+
+    local build_choice
+
+    if ! read -r -p "Escolha uma opção: " build_choice; then
+      fdk_error "Não foi possível ler a opção."
+      return 1
+    fi
+
+    case "$build_choice" in
+      1)
+        build_type="apk"
+        ;;
+      2)
+        build_type="aab"
+        ;;
+      3)
+        build_type="both"
+        ;;
+      4)
+        fdk_info "Build cancelado."
+        return 0
+        ;;
+      *)
+        fdk_error "Opção inválida."
+        return 1
+        ;;
+    esac
+
+  fi
+
+  fdk_info "Tipo selecionado: $build_type"
+
+  # ==========================================
+  # Modo de simulação
+  # ==========================================
+
+  if [[ "$dry_run" == true ]]; then
+
+    fdk_info "Modo de simulação ativado."
+    fdk_info "Diretório do aplicativo: $app_dir"
+    fdk_info "Comando previsto: flutter pub get"
+
+    case "$build_type" in
+      apk)
+        fdk_info "Comando previsto: flutter build apk --release"
+        fdk_info "Destino previsto: $dist_root/<app>/android/apk/app-release.apk"
+        ;;
+      aab)
+        fdk_info "Comando previsto: flutter build appbundle --release"
+        fdk_info "Destino previsto: $dist_root/<app>/android/aab/app-release.aab"
+        ;;
+      both)
+        fdk_info "Comando previsto: flutter build apk --release"
+        fdk_info "Comando previsto: flutter build appbundle --release"
+        fdk_info "Destino previsto: $dist_root/<app>/android/apk/app-release.apk"
+        fdk_info "Destino previsto: $dist_root/<app>/android/aab/app-release.aab"
+        ;;
+    esac
+
+    return 0
+  fi
+
+  # ==========================================
+  # Acessa o aplicativo
+  # ==========================================
+
+  cd "$app_dir" || {
+    fdk_error "Não foi possível acessar o diretório do aplicativo."
+    return 1
+  }
+
+  # ==========================================
+  # Dependências
+  # ==========================================
+
+  fdk_section "Dependências"
+
+  fdk_info "Executando flutter pub get..."
+
+  if ! flutter pub get; then
+    fdk_error "Falha ao obter dependências."
+    return 1
+  fi
+
+  fdk_success "Dependências atualizadas."
+
+  # ==========================================
+  # Identifica o nome do aplicativo
+  # ==========================================
+
+  local app_name
+  app_name="$(fdk_project_name pubspec.yaml)"
+
+  if [[ -z "$app_name" ]]; then
+    fdk_error "Não foi possível identificar o nome do aplicativo."
+    return 1
+  fi
+
+  # ==========================================
+  # Diretório central de artefatos
+  # ==========================================
+
+  local output_dir="$caller_dir/$dist_root/$app_name/android"
+
+  fdk_info "Diretório de saída: $output_dir"
+
+  # ==========================================
+  # Build
+  # ==========================================
+
+  if [[ "$build_type" == "apk" || "$build_type" == "both" ]]; then
+    fdk_build_artifact apk "$output_dir" "$app_name" || return 1
+  fi
+
+  if [[ "$build_type" == "aab" || "$build_type" == "both" ]]; then
+    fdk_build_artifact aab "$output_dir" "$app_name" || return 1
+  fi
+
+  # ==========================================
+  # Finalização
+  # ==========================================
+
+  fdk_section "Build Finalizado"
+
+  fdk_success "Processo de build concluído!"
+}

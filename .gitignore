@@ -1,0 +1,13 @@
+# Artefatos gerados pelo kit
+logs/
+dist/
+
+# Configuração local por projeto
+.flutter-deploy/
+
+# macOS
+.DS_Store
+
+# Temporários
+*.tmp
+*.swp
