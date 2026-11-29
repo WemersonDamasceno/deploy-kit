@@ -17,6 +17,7 @@ source "$FDK_ROOT/lib/core.sh"
 source "$FDK_ROOT/lib/doctor.sh"
 source "$FDK_ROOT/lib/init.sh"
 source "$FDK_ROOT/lib/build.sh"
+source "$FDK_ROOT/lib/publish.sh"
 
 FDK_VERSION="0.1.0"
 
@@ -34,6 +35,7 @@ Comandos:
   init              Inicializa um projeto Flutter
   doctor            Diagnostica o ambiente de publicação
   build android      Gera o App Bundle Android (.aab)
+  publish android    Publica o App Bundle no Google Play (fastlane)
   version            Exibe a versão do kit
   help               Exibe esta ajuda
 
@@ -42,6 +44,7 @@ Exemplos:
   flutter-deploy init
   flutter-deploy doctor
   flutter-deploy build android
+  flutter-deploy publish android --track internal
   flutter-deploy version
 
 HELP
@@ -63,6 +66,17 @@ case "${1:-help}" in
     else
       fdk_error "Plataforma inválida ou não informada."
       fdk_info "Uso: flutter-deploy build android"
+      exit 1
+    fi
+    ;;
+
+  publish)
+    if [[ "${2:-}" == "android" ]]; then
+      shift 2
+      fdk_publish_android "$@"
+    else
+      fdk_error "Plataforma inválida ou não informada."
+      fdk_info "Uso: flutter-deploy publish android"
       exit 1
     fi
     ;;

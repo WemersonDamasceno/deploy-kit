@@ -68,6 +68,16 @@ APP_DIR="$app_dir"
 
 # Diretório de saída dos artefatos, relativo à raiz do projeto.
 OUTPUT_DIR="dist"
+
+# applicationId do Android. Vazio = detectar do build.gradle.
+ANDROID_PACKAGE=""
+
+# Track padrão de publicação: internal, alpha, beta ou production.
+ANDROID_TRACK="internal"
+
+# Caminho para o JSON da service account do Google Play.
+# Em CI, prefira a variável de ambiente PLAY_STORE_JSON_KEY.
+PLAY_JSON_KEY=""
 CONFIG
 
   if [[ $? -ne 0 ]]; then

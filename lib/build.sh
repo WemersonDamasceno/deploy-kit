@@ -71,8 +71,6 @@ fdk_build_android() {
   fdk_section "Flutter Deploy Kit - Android Build"
 
   local caller_dir="$PWD"
-  local app_dir=""
-  local candidates=()
 
   # Configuração opcional do projeto (.flutter-deploy/config).
   fdk_config_load || true
@@ -83,52 +81,11 @@ fdk_build_android() {
   # Detecta o aplicativo Flutter
   # ==========================================
 
-  if [[ -n "${FDK_CONFIG_APP_DIR:-}" ]]; then
-    if [[ -d "$FDK_CONFIG_APP_DIR" && -f "$FDK_CONFIG_APP_DIR/pubspec.yaml" && -d "$FDK_CONFIG_APP_DIR/android" ]]; then
-      app_dir="$FDK_CONFIG_APP_DIR"
-      fdk_info "APP_DIR definido em .flutter-deploy/config: $app_dir"
-    else
-      fdk_error "APP_DIR configurado não é um app Flutter válido: $FDK_CONFIG_APP_DIR"
-      return 1
-    fi
-
-  # Projeto Flutter convencional
-  elif [[ -f "pubspec.yaml" && -d "android" ]]; then
-    app_dir="."
-
-  # Aplicativos em monorepos com estrutura apps/
-  elif [[ -d "apps" ]]; then
-    local dir
-
-    for dir in apps/*; do
-      if [[ -d "$dir" && -f "$dir/pubspec.yaml" && -d "$dir/android" ]]; then
-        candidates+=("$dir")
-      fi
-    done
-
-    if [[ ${#candidates[@]} -eq 0 ]]; then
-      fdk_error "Nenhum aplicativo Flutter com Android foi localizado."
-      fdk_info "Esperado: android/ ou apps/<app>/android."
-      return 1
-
-    elif [[ ${#candidates[@]} -gt 1 ]]; then
-      fdk_error "Mais de um aplicativo Flutter foi encontrado."
-      fdk_info "Defina APP_DIR em .flutter-deploy/config para escolher um."
-
-      for dir in "${candidates[@]}"; do
-        fdk_info "Encontrado: $dir"
-      done
-
-      return 1
-    else
-      app_dir="${candidates[0]}"
-    fi
-
-  else
-    fdk_error "Nenhum aplicativo Flutter com Android foi localizado."
-    fdk_info "Esperado: android/ ou apps/<app>/android."
+  if ! fdk_detect_app_dir; then
     return 1
   fi
+
+  local app_dir="$FDK_APP_DIR"
 
   fdk_success "Aplicativo localizado: $app_dir"
 

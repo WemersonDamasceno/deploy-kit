@@ -78,12 +78,15 @@ fdk_check_command() {
 }
 
 # Carrega .flutter-deploy/config sem executá-lo (apenas chaves conhecidas).
-# Define FDK_CONFIG_APP_DIR e FDK_CONFIG_OUTPUT_DIR (vazios quando ausentes).
+# Define as variáveis FDK_CONFIG_* (vazias quando ausentes).
 fdk_config_load() {
   local config_file="${1:-.flutter-deploy/config}"
 
   FDK_CONFIG_APP_DIR=""
   FDK_CONFIG_OUTPUT_DIR=""
+  FDK_CONFIG_ANDROID_PACKAGE=""
+  FDK_CONFIG_ANDROID_TRACK=""
+  FDK_CONFIG_PLAY_JSON_KEY=""
 
   [[ -f "$config_file" ]] || return 1
 
@@ -103,10 +106,93 @@ fdk_config_load() {
     value="${value#\"}"
 
     case "$key" in
-      APP_DIR)    FDK_CONFIG_APP_DIR="$value" ;;
-      OUTPUT_DIR) FDK_CONFIG_OUTPUT_DIR="$value" ;;
+      APP_DIR)         FDK_CONFIG_APP_DIR="$value" ;;
+      OUTPUT_DIR)      FDK_CONFIG_OUTPUT_DIR="$value" ;;
+      ANDROID_PACKAGE) FDK_CONFIG_ANDROID_PACKAGE="$value" ;;
+      ANDROID_TRACK)   FDK_CONFIG_ANDROID_TRACK="$value" ;;
+      PLAY_JSON_KEY)   FDK_CONFIG_PLAY_JSON_KEY="$value" ;;
     esac
   done < "$config_file"
 
   return 0
+}
+
+# Define FDK_APP_DIR a partir do config ou da detecção automática.
+# Requer fdk_config_load executado antes. Retorna 1 quando não encontra
+# um único app válido.
+fdk_detect_app_dir() {
+  FDK_APP_DIR=""
+
+  if [[ -n "${FDK_CONFIG_APP_DIR:-}" ]]; then
+    if [[ -d "$FDK_CONFIG_APP_DIR" && -f "$FDK_CONFIG_APP_DIR/pubspec.yaml" && -d "$FDK_CONFIG_APP_DIR/android" ]]; then
+      FDK_APP_DIR="$FDK_CONFIG_APP_DIR"
+      fdk_info "APP_DIR definido em .flutter-deploy/config: $FDK_APP_DIR"
+      return 0
+    fi
+
+    fdk_error "APP_DIR configurado não é um app Flutter válido: $FDK_CONFIG_APP_DIR"
+    return 1
+  fi
+
+  # Projeto Flutter convencional.
+  if [[ -f "pubspec.yaml" && -d "android" ]]; then
+    FDK_APP_DIR="."
+    return 0
+  fi
+
+  # Aplicativos em monorepos com estrutura apps/.
+  if [[ -d "apps" ]]; then
+    local candidates=()
+    local dir
+
+    for dir in apps/*; do
+      if [[ -d "$dir" && -f "$dir/pubspec.yaml" && -d "$dir/android" ]]; then
+        candidates+=("$dir")
+      fi
+    done
+
+    if [[ ${#candidates[@]} -eq 1 ]]; then
+      FDK_APP_DIR="${candidates[0]}"
+      return 0
+    fi
+
+    if [[ ${#candidates[@]} -eq 0 ]]; then
+      fdk_error "Nenhum aplicativo Flutter com Android foi localizado."
+      fdk_info "Esperado: android/ ou apps/<app>/android."
+      return 1
+    fi
+
+    fdk_error "Mais de um aplicativo Flutter foi encontrado."
+    fdk_info "Defina APP_DIR em .flutter-deploy/config para escolher um."
+
+    for dir in "${candidates[@]}"; do
+      fdk_info "Encontrado: $dir"
+    done
+
+    return 1
+  fi
+
+  fdk_error "Nenhum aplicativo Flutter com Android foi localizado."
+  fdk_info "Esperado: android/ ou apps/<app>/android."
+  return 1
+}
+
+# Lê o applicationId do Gradle do app. Imprime o valor; retorna 1 se ausente.
+fdk_android_package() {
+  local app_dir="${1:-.}"
+  local gradle_file
+  local package_name
+
+  for gradle_file in "$app_dir/android/app/build.gradle" "$app_dir/android/app/build.gradle.kts"; do
+    [[ -f "$gradle_file" ]] || continue
+
+    package_name="$(sed -nE 's/^[[:space:]]*applicationId[[:space:]]*=?[[:space:]]*"([^"]+)".*/\1/p' "$gradle_file" | head -n 1)"
+
+    if [[ -n "$package_name" ]]; then
+      printf '%s\n' "$package_name"
+      return 0
+    fi
+  done
+
+  return 1
 }
