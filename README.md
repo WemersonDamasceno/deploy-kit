@@ -201,6 +201,41 @@ Se você já tiver o JSON combinado da API key, aponte `ASC_API_KEY_PATH`
 (config) ou `APP_STORE_CONNECT_API_KEY_PATH` (ambiente). Nesse caso, o kit não
 monta o JSON a partir do `.p8`.
 
+### `flutter-deploy release <android|ios>`
+
+Fluxo completo em um passo: calcula a próxima versão, atualiza o
+`pubspec.yaml`, builda e publica.
+
+```bash
+flutter-deploy release android
+flutter-deploy release android --patch
+flutter-deploy release ios --minor
+flutter-deploy release ios --major --yes
+```
+
+| Flag                      | Descrição                                              |
+| ------------------------- | ------------------------------------------------------ |
+| `--patch`                 | Correção: `1.4.2` → `1.4.3`                            |
+| `--minor`                 | Funcionalidade: `1.4.2` → `1.5.0`                      |
+| `--major`                 | Mudança que quebra: `1.4.2` → `2.0.0`                  |
+| `--build <n>`             | Define o build number (padrão: soma 1)                 |
+| `--track <track>`         | Track do Google Play (só Android)                      |
+| `--dry-run`               | Mostra a versão calculada sem alterar nada             |
+| `--yes`, `-y`             | Não pede confirmação                                   |
+
+O build number **sempre** sobe:
+
+| Comando                  | De         | Para       |
+| ------------------------ | ---------- | ---------- |
+| `release android`        | `1.4.2+57` | `1.4.2+58` |
+| `release android --patch`| `1.4.2+57` | `1.4.3+58` |
+| `release android --minor`| `1.4.2+57` | `1.5.0+58` |
+| `release android --major`| `1.4.2+57` | `2.0.0+58` |
+
+Se nenhuma flag de versão for informada, o comando pergunta (patch/minor/major).
+Se o **build** falhar, a versão do `pubspec.yaml` é restaurada. Se o **publish**
+falhar, a versão é mantida (o build já foi feito).
+
 ### `flutter-deploy version`
 
 Exibe a versão do kit.
@@ -312,6 +347,13 @@ flutter-deploy publish ios
 O `build` gera o artefato em `dist/`, e o `publish` pega esse artefato e envia
 pelo fastlane. Cada passo pede confirmação antes de publicar.
 
+Ou tudo de uma vez, já subindo a versão:
+
+```bash
+flutter-deploy release android --patch
+flutter-deploy release ios --minor
+```
+
 Credenciais ficam só na sua máquina:
 
 - Google Play: service account JSON apontada por `PLAY_JSON_KEY` no
@@ -340,6 +382,7 @@ lib/init.sh          # comando init
 lib/doctor.sh        # comando doctor
 lib/build.sh         # comandos build android/ios
 lib/publish.sh       # comandos publish (fastlane supply/pilot)
+lib/release.sh       # comando release (versão + build + publish)
 scripts/lint.sh      # lint
 ```
 

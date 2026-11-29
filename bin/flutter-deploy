@@ -18,6 +18,7 @@ source "$FDK_ROOT/lib/doctor.sh"
 source "$FDK_ROOT/lib/init.sh"
 source "$FDK_ROOT/lib/build.sh"
 source "$FDK_ROOT/lib/publish.sh"
+source "$FDK_ROOT/lib/release.sh"
 
 FDK_VERSION="0.1.0"
 
@@ -38,6 +39,7 @@ Comandos:
   build ios          Gera o IPA do iOS
   publish android    Publica o App Bundle no Google Play (fastlane)
   publish ios        Publica o IPA no TestFlight (fastlane)
+  release <plat>     Sobe a versão, builda e publica
   version            Exibe a versão do kit
   help               Exibe esta ajuda
 
@@ -49,6 +51,8 @@ Exemplos:
   flutter-deploy build ios
   flutter-deploy publish android --track internal
   flutter-deploy publish ios
+  flutter-deploy release android --patch
+  flutter-deploy release ios --minor
   flutter-deploy version
 
 HELP
@@ -94,6 +98,21 @@ case "${1:-help}" in
       *)
         fdk_error "Plataforma inválida ou não informada."
         fdk_info "Uso: flutter-deploy publish <android|ios>"
+        exit 1
+        ;;
+    esac
+    ;;
+
+  release)
+    case "${2:-}" in
+      android|ios)
+        platform="$2"
+        shift 2
+        fdk_release "$platform" "$@"
+        ;;
+      *)
+        fdk_error "Plataforma inválida ou não informada."
+        fdk_info "Uso: flutter-deploy release <android|ios>"
         exit 1
         ;;
     esac

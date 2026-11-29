@@ -346,9 +346,22 @@ fdk_publish_ios() {
     local flutter_ipa_dir="$app_dir/build/ios/ipa"
     local candidate
 
-    for candidate in "$dist_ipa_dir"/*.ipa "$flutter_ipa_dir"/*.ipa; do
-      [[ -f "$candidate" ]] && ipa_path="$candidate"
+    # Prefere o artefato do dist; usa o do Flutter como fallback.
+    for candidate in "$dist_ipa_dir"/*.ipa; do
+      if [[ -f "$candidate" ]]; then
+        ipa_path="$candidate"
+        break
+      fi
     done
+
+    if [[ -z "$ipa_path" ]]; then
+      for candidate in "$flutter_ipa_dir"/*.ipa; do
+        if [[ -f "$candidate" ]]; then
+          ipa_path="$candidate"
+          break
+        fi
+      done
+    fi
 
     if [[ -z "$ipa_path" ]]; then
       fdk_error "IPA não encontrado."
