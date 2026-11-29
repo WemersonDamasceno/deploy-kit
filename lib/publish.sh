@@ -78,6 +78,7 @@ fdk_publish_android() {
   fdk_config_load || true
 
   local dist_root="${FDK_CONFIG_OUTPUT_DIR:-dist}"
+  local flavor="${FDK_CONFIG_FLAVOR:-}"
 
   if ! fdk_detect_app_dir; then
     return 1
@@ -100,7 +101,13 @@ fdk_publish_android() {
 
   if [[ -z "$aab_path" ]]; then
     local dist_aab="$caller_dir/$dist_root/$app_name/android/aab/app-release.aab"
-    local flutter_aab="$app_dir/build/app/outputs/bundle/release/app-release.aab"
+    local flutter_aab
+
+    if [[ -n "$flavor" ]]; then
+      flutter_aab="$app_dir/build/app/outputs/bundle/${flavor}Release/app-release.aab"
+    else
+      flutter_aab="$app_dir/build/app/outputs/bundle/release/app-release.aab"
+    fi
 
     if [[ -f "$dist_aab" ]]; then
       aab_path="$dist_aab"
@@ -180,6 +187,10 @@ fdk_publish_android() {
   fdk_info "Track: $track"
   fdk_info "Credencial: $json_key"
 
+  if [[ -n "$flavor" ]]; then
+    fdk_info "Flavor: $flavor"
+  fi
+
   local publish_cmd=(fastlane supply
     --aab "$aab_path"
     --json_key "$json_key"
@@ -196,9 +207,7 @@ fdk_publish_android() {
   # Verificações finais
   # ==========================================
 
-  if ! fdk_command_exists fastlane; then
-    fdk_error "fastlane não encontrado."
-    fdk_info "Instale com: brew install fastlane (ou gem install fastlane)."
+  if ! fdk_ensure_fastlane; then
     return 1
   fi
 
@@ -321,6 +330,7 @@ fdk_publish_ios() {
   fdk_config_load || true
 
   local dist_root="${FDK_CONFIG_OUTPUT_DIR:-dist}"
+  local flavor="${FDK_CONFIG_FLAVOR:-}"
 
   if ! fdk_detect_app_dir ios; then
     return 1
@@ -346,13 +356,32 @@ fdk_publish_ios() {
     local flutter_ipa_dir="$app_dir/build/ios/ipa"
     local candidate
 
+    # Com flavor, o IPA no dist tem nome <app>-<flavor>.ipa
+    # No build do Flutter, também fica em build/ios/ipa/<app>-<flavor>.ipa
     # Prefere o artefato do dist; usa o do Flutter como fallback.
-    for candidate in "$dist_ipa_dir"/*.ipa; do
-      if [[ -f "$candidate" ]]; then
-        ipa_path="$candidate"
-        break
+
+    # Primeiro procura no dist
+    if [[ -n "$flavor" ]]; then
+      local flavored_ipa="$dist_ipa_dir/${app_name}-${flavor}.ipa"
+      [[ -f "$flavored_ipa" ]] && ipa_path="$flavored_ipa"
+    fi
+
+    if [[ -z "$ipa_path" ]]; then
+      for candidate in "$dist_ipa_dir"/*.ipa; do
+        if [[ -f "$candidate" ]]; then
+          ipa_path="$candidate"
+          break
+        fi
+      done
+    fi
+
+    # Fallback para o build do Flutter
+    if [[ -z "$ipa_path" ]]; then
+      if [[ -n "$flavor" ]]; then
+        local flavored_flutter_ipa="$flutter_ipa_dir/${app_name}-${flavor}.ipa"
+        [[ -f "$flavored_flutter_ipa" ]] && ipa_path="$flavored_flutter_ipa"
       fi
-    done
+    fi
 
     if [[ -z "$ipa_path" ]]; then
       for candidate in "$flutter_ipa_dir"/*.ipa; do
@@ -437,6 +466,10 @@ fdk_publish_ios() {
   fdk_info "IPA: $ipa_path"
   fdk_info "Destino: TestFlight"
 
+  if [[ -n "$flavor" ]]; then
+    fdk_info "Flavor: $flavor"
+  fi
+
   if [[ -n "$api_key_path" ]]; then
     fdk_info "Credencial: $api_key_path"
   else
@@ -453,9 +486,7 @@ fdk_publish_ios() {
   # Verificações finais
   # ==========================================
 
-  if ! fdk_command_exists fastlane; then
-    fdk_error "fastlane não encontrado."
-    fdk_info "Instale com: brew install fastlane (ou gem install fastlane)."
+  if ! fdk_ensure_fastlane; then
     return 1
   fi
 

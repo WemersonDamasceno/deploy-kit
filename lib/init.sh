@@ -84,6 +84,15 @@ PLAY_JSON_KEY=""
 # Bundle ID do iOS. Vazio = detectar do projeto Xcode.
 IOS_BUNDLE_ID=""
 
+# Flavor do Flutter (ex.: production). Vazio = sem flavor.
+# Quando definido, o build usa --flavor <value> e o output muda para
+# build/app/outputs/bundle/<flavor>Release/ e build/ios/ipa/<app>-<flavor>.ipa
+FLAVOR=""
+
+# Caminho para arquivo de defines do Dart (ex.: dart_define/secrets.json).
+# Aplica --dart-define-from-file=<path> no build.
+DART_DEFINE_FROM_FILE=""
+
 # App Store Connect API key (TestFlight).
 # Use ASC_API_KEY_PATH para um JSON pronto, ou as três chaves abaixo.
 ASC_KEY_ID=""

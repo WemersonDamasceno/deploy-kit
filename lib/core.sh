@@ -43,6 +43,41 @@ fdk_command_exists() {
   command -v "$1" >/dev/null 2>&1
 }
 
+# Garante que o fastlane está instalado. Tenta instalar via gem se ausente.
+# Retorna 0 se fastlane estiver disponível após a tentativa.
+fdk_ensure_fastlane() {
+  if fdk_command_exists fastlane; then
+    return 0
+  fi
+
+  fdk_warning "fastlane não encontrado. Tentando instalar..."
+
+  # Tenta via Homebrew no macOS (mais rápido e confiável)
+  if [[ "$(uname -s)" == "Darwin" ]] && fdk_command_exists brew; then
+    fdk_info "Instalando fastlane via Homebrew..."
+    if brew install fastlane; then
+      fdk_success "fastlane instalado com sucesso via Homebrew."
+      return 0
+    fi
+    fdk_warning "Falha ao instalar via Homebrew, tentando via gem..."
+  fi
+
+  # Fallback: gem install (requer Ruby e gem)
+  if fdk_command_exists gem; then
+    fdk_info "Instalando fastlane via gem..."
+    if gem install fastlane --no-document; then
+      fdk_success "fastlane instalado com sucesso via gem."
+      return 0
+    fi
+    fdk_error "Falha ao instalar fastlane via gem."
+    return 1
+  fi
+
+  fdk_error "Nem Homebrew nem gem estão disponíveis para instalar fastlane."
+  fdk_info "Instale manualmente: brew install fastlane (macOS) ou gem install fastlane"
+  return 1
+}
+
 # Lê o campo "name" de um pubspec.yaml, ignorando aspas e comentários.
 fdk_project_name() {
   local pubspec="${1:-pubspec.yaml}"
@@ -92,6 +127,8 @@ fdk_config_load() {
   FDK_CONFIG_ASC_ISSUER_ID=""
   FDK_CONFIG_ASC_KEY_PATH=""
   FDK_CONFIG_ASC_API_KEY_PATH=""
+  FDK_CONFIG_FLAVOR=""
+  FDK_CONFIG_DART_DEFINE_FROM_FILE=""
 
   [[ -f "$config_file" ]] || return 1
 
@@ -111,16 +148,18 @@ fdk_config_load() {
     value="${value#\"}"
 
     case "$key" in
-      APP_DIR)         FDK_CONFIG_APP_DIR="$value" ;;
-      OUTPUT_DIR)      FDK_CONFIG_OUTPUT_DIR="$value" ;;
-      ANDROID_PACKAGE) FDK_CONFIG_ANDROID_PACKAGE="$value" ;;
-      ANDROID_TRACK)   FDK_CONFIG_ANDROID_TRACK="$value" ;;
-      PLAY_JSON_KEY)   FDK_CONFIG_PLAY_JSON_KEY="$value" ;;
-      IOS_BUNDLE_ID)   FDK_CONFIG_IOS_BUNDLE_ID="$value" ;;
-      ASC_KEY_ID)      FDK_CONFIG_ASC_KEY_ID="$value" ;;
-      ASC_ISSUER_ID)   FDK_CONFIG_ASC_ISSUER_ID="$value" ;;
-      ASC_KEY_PATH)    FDK_CONFIG_ASC_KEY_PATH="$value" ;;
-      ASC_API_KEY_PATH) FDK_CONFIG_ASC_API_KEY_PATH="$value" ;;
+      APP_DIR)                 FDK_CONFIG_APP_DIR="$value" ;;
+      OUTPUT_DIR)              FDK_CONFIG_OUTPUT_DIR="$value" ;;
+      ANDROID_PACKAGE)         FDK_CONFIG_ANDROID_PACKAGE="$value" ;;
+      ANDROID_TRACK)           FDK_CONFIG_ANDROID_TRACK="$value" ;;
+      PLAY_JSON_KEY)           FDK_CONFIG_PLAY_JSON_KEY="$value" ;;
+      IOS_BUNDLE_ID)           FDK_CONFIG_IOS_BUNDLE_ID="$value" ;;
+      ASC_KEY_ID)              FDK_CONFIG_ASC_KEY_ID="$value" ;;
+      ASC_ISSUER_ID)           FDK_CONFIG_ASC_ISSUER_ID="$value" ;;
+      ASC_KEY_PATH)            FDK_CONFIG_ASC_KEY_PATH="$value" ;;
+      ASC_API_KEY_PATH)        FDK_CONFIG_ASC_API_KEY_PATH="$value" ;;
+      FLAVOR)                  FDK_CONFIG_FLAVOR="$value" ;;
+      DART_DEFINE_FROM_FILE)   FDK_CONFIG_DART_DEFINE_FROM_FILE="$value" ;;
     esac
   done < "$config_file"
 

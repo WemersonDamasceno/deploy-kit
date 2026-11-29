@@ -94,6 +94,11 @@ terminal, informe `--apk`, `--aab` ou `--both`.
 O fluxo executa `flutter pub get`, depois `flutter build`, e copia o resultado
 para o diretório de saída.
 
+**Flavor e Dart Defines:** Configure `FLAVOR` (ex.: `production`) e
+`DART_DEFINE_FROM_FILE` (ex.: `dart_define/secrets.json`) no
+`.flutter-deploy/config` para aplicar `--flavor` e
+`--dart-define-from-file` automaticamente nos builds Android e iOS.
+
 ### `flutter-deploy build ios`
 
 Gera o IPA do iOS. **Requer macOS, Xcode e assinatura configurada** no projeto.
@@ -105,6 +110,9 @@ flutter-deploy build ios --dry-run
 
 O fluxo executa `flutter pub get` e `flutter build ipa --release`, e copia o
 IPA de `build/ios/ipa/` para `<OUTPUT_DIR>/<app>/ios/ipa/`.
+
+Com `FLAVOR` definido no config, o build usa `--flavor <value>` e o IPA
+resultante tem o nome `<app>-<flavor>.ipa`.
 
 ### `flutter-deploy publish android`
 
@@ -267,6 +275,15 @@ PLAY_JSON_KEY=""
 # Bundle ID do iOS. Vazio = detectar do projeto Xcode.
 IOS_BUNDLE_ID=""
 
+# Flavor do Flutter (ex.: production). Vazio = sem flavor.
+# Quando definido, o build usa --flavor <value> e o output muda para
+# build/app/outputs/bundle/<flavor>Release/ e build/ios/ipa/<app>-<flavor>.ipa
+FLAVOR=""
+
+# Caminho para arquivo de defines do Dart (ex.: dart_define/secrets.json).
+# Aplica --dart-define-from-file=<path> no build.
+DART_DEFINE_FROM_FILE=""
+
 # App Store Connect API key (TestFlight).
 ASC_KEY_ID=""
 ASC_ISSUER_ID=""
@@ -281,8 +298,10 @@ ASC_API_KEY_PATH=""
 | `ANDROID_PACKAGE`  | `""`         | `applicationId` do app. Vazio detecta do `build.gradle`.     |
 | `ANDROID_TRACK`    | `"internal"` | Track padrão de publicação no Google Play.                   |
 | `PLAY_JSON_KEY`    | `""`         | Caminho do JSON da service account do Google Play.           |
-| `IOS_BUNDLE_ID`    | `""`         | Bundle ID do iOS. Vazio detecta do `project.pbxproj`.        |
-| `ASC_KEY_ID`       | `""`         | Key ID da App Store Connect API key.                         |
+| `IOS_BUNDLE_ID`          | `""`         | Bundle ID do iOS. Vazio detecta do `project.pbxproj`.        |
+| `FLAVOR`                 | `""`         | Flavor do Flutter (ex.: `production`).                       |
+| `DART_DEFINE_FROM_FILE`  | `""`         | Caminho do arquivo de defines (ex.: `dart_define/secrets.json`). |
+| `ASC_KEY_ID`             | `""`         | Key ID da App Store Connect API key.                         |
 | `ASC_ISSUER_ID`    | `""`         | Issuer ID da App Store Connect API key.                      |
 | `ASC_KEY_PATH`     | `""`         | Caminho do arquivo `.p8`.                                    |
 | `ASC_API_KEY_PATH` | `""`         | JSON pronto da API key (alternativa às três chaves acima).   |
@@ -310,6 +329,8 @@ APP_DIR="apps/app_b"
 
 ## Saída dos artefatos
 
+Sem flavor (`FLAVOR=""`):
+
 ```text
 <OUTPUT_DIR>/<app>/
 ├── android/
@@ -317,6 +338,17 @@ APP_DIR="apps/app_b"
 │   └── aab/app-release.aab
 └── ios/
     └── ipa/<app>.ipa
+```
+
+Com flavor (ex.: `FLAVOR="production"`):
+
+```text
+<OUTPUT_DIR>/<app>/
+├── android/
+│   ├── apk/app-production-release.apk
+│   └── aab/app-release.aab
+└── ios/
+    └── ipa/<app>-production.ipa
 ```
 
 Exemplo com os padrões:

@@ -5,11 +5,13 @@
 # ==========================================
 
 # Gera um artefato Android e o copia para o diretório de saída.
-# Uso: fdk_build_artifact <apk|aab> <output_dir> <app_name>
+# Uso: fdk_build_artifact <apk|aab> <output_dir> <app_name> [flavor] [dart_define_from_file]
 fdk_build_artifact() {
   local kind="$1"
   local output_dir="$2"
   local app_name="$3"
+  local flavor="${4:-}"
+  local dart_define_from_file="${5:-}"
 
   local label source_file
   local -a build_cmd
@@ -18,18 +20,32 @@ fdk_build_artifact() {
     apk)
       label="APK"
       build_cmd=(flutter build apk --release)
-      source_file="build/app/outputs/flutter-apk/app-release.apk"
+      if [[ -n "$flavor" ]]; then
+        build_cmd+=(--flavor "$flavor")
+        source_file="build/app/outputs/flutter-apk/app-${flavor}-release.apk"
+      else
+        source_file="build/app/outputs/flutter-apk/app-release.apk"
+      fi
       ;;
     aab)
       label="App Bundle"
       build_cmd=(flutter build appbundle --release)
-      source_file="build/app/outputs/bundle/release/app-release.aab"
+      if [[ -n "$flavor" ]]; then
+        build_cmd+=(--flavor "$flavor")
+        source_file="build/app/outputs/bundle/${flavor}Release/app-release.aab"
+      else
+        source_file="build/app/outputs/bundle/release/app-release.aab"
+      fi
       ;;
     *)
       fdk_error "Tipo de artefato desconhecido: $kind"
       return 1
       ;;
   esac
+
+  if [[ -n "$dart_define_from_file" ]]; then
+    build_cmd+=(--dart-define-from-file="$dart_define_from_file")
+  fi
 
   fdk_section "Build $label"
   fdk_info "Gerando $label release..."
@@ -47,7 +63,20 @@ fdk_build_artifact() {
 
   fdk_success "$label gerado com sucesso!"
 
-  local output_file="$output_dir/$kind/$(basename "$source_file")"
+  local output_name
+  if [[ -n "$flavor" ]]; then
+    case "$kind" in
+      apk)  output_name="app-${flavor}-release.apk" ;;
+      aab)  output_name="app-release.aab" ;;
+    esac
+  else
+    case "$kind" in
+      apk)  output_name="app-release.apk" ;;
+      aab)  output_name="app-release.aab" ;;
+    esac
+  fi
+
+  local output_file="$output_dir/$kind/$output_name"
 
   if ! mkdir -p "$output_dir/$kind"; then
     fdk_error "Não foi possível criar o diretório de saída de $label."
@@ -76,6 +105,8 @@ fdk_build_android() {
   fdk_config_load || true
 
   local dist_root="${FDK_CONFIG_OUTPUT_DIR:-dist}"
+  local flavor="${FDK_CONFIG_FLAVOR:-}"
+  local dart_define_from_file="${FDK_CONFIG_DART_DEFINE_FROM_FILE:-}"
 
   # ==========================================
   # Detecta o aplicativo Flutter
@@ -178,6 +209,14 @@ fdk_build_android() {
 
   fdk_info "Tipo selecionado: $build_type"
 
+  if [[ -n "$flavor" ]]; then
+    fdk_info "Flavor: $flavor"
+  fi
+
+  if [[ -n "$dart_define_from_file" ]]; then
+    fdk_info "Dart defines: $dart_define_from_file"
+  fi
+
   # ==========================================
   # Modo de simulação
   # ==========================================
@@ -188,19 +227,32 @@ fdk_build_android() {
     fdk_info "Diretório do aplicativo: $app_dir"
     fdk_info "Comando previsto: flutter pub get"
 
+    local aab_src apk_src
+
+    if [[ -n "$flavor" ]]; then
+      apk_src="build/app/outputs/flutter-apk/app-${flavor}-release.apk"
+      aab_src="build/app/outputs/bundle/${flavor}Release/app-release.aab"
+    else
+      apk_src="build/app/outputs/flutter-apk/app-release.apk"
+      aab_src="build/app/outputs/bundle/release/app-release.aab"
+    fi
+
+    local flavor_suffix=""
+    [[ -n "$flavor" ]] && flavor_suffix="-${flavor}"
+
     case "$build_type" in
       apk)
-        fdk_info "Comando previsto: flutter build apk --release"
-        fdk_info "Destino previsto: $dist_root/<app>/android/apk/app-release.apk"
+        fdk_info "Comando previsto: flutter build apk --release${flavor:+ --flavor $flavor}${dart_define_from_file:+ --dart-define-from-file=$dart_define_from_file}"
+        fdk_info "Destino previsto: $dist_root/<app>/android/apk/app${flavor_suffix}-release.apk"
         ;;
       aab)
-        fdk_info "Comando previsto: flutter build appbundle --release"
+        fdk_info "Comando previsto: flutter build appbundle --release${flavor:+ --flavor $flavor}${dart_define_from_file:+ --dart-define-from-file=$dart_define_from_file}"
         fdk_info "Destino previsto: $dist_root/<app>/android/aab/app-release.aab"
         ;;
       both)
-        fdk_info "Comando previsto: flutter build apk --release"
-        fdk_info "Comando previsto: flutter build appbundle --release"
-        fdk_info "Destino previsto: $dist_root/<app>/android/apk/app-release.apk"
+        fdk_info "Comando previsto: flutter build apk --release${flavor:+ --flavor $flavor}${dart_define_from_file:+ --dart-define-from-file=$dart_define_from_file}"
+        fdk_info "Comando previsto: flutter build appbundle --release${flavor:+ --flavor $flavor}${dart_define_from_file:+ --dart-define-from-file=$dart_define_from_file}"
+        fdk_info "Destino previsto: $dist_root/<app>/android/apk/app${flavor_suffix}-release.apk"
         fdk_info "Destino previsto: $dist_root/<app>/android/aab/app-release.aab"
         ;;
     esac
@@ -257,11 +309,11 @@ fdk_build_android() {
   # ==========================================
 
   if [[ "$build_type" == "apk" || "$build_type" == "both" ]]; then
-    fdk_build_artifact apk "$output_dir" "$app_name" || return 1
+    fdk_build_artifact apk "$output_dir" "$app_name" "$flavor" "$dart_define_from_file" || return 1
   fi
 
   if [[ "$build_type" == "aab" || "$build_type" == "both" ]]; then
-    fdk_build_artifact aab "$output_dir" "$app_name" || return 1
+    fdk_build_artifact aab "$output_dir" "$app_name" "$flavor" "$dart_define_from_file" || return 1
   fi
 
   # ==========================================
@@ -287,6 +339,8 @@ fdk_build_ios() {
   fdk_config_load || true
 
   local dist_root="${FDK_CONFIG_OUTPUT_DIR:-dist}"
+  local flavor="${FDK_CONFIG_FLAVOR:-}"
+  local dart_define_from_file="${FDK_CONFIG_DART_DEFINE_FROM_FILE:-}"
 
   # ==========================================
   # Detecta o aplicativo Flutter
@@ -327,8 +381,23 @@ fdk_build_ios() {
     fdk_info "Modo de simulação ativado."
     fdk_info "Diretório do aplicativo: $app_dir"
     fdk_info "Comando previsto: flutter pub get"
-    fdk_info "Comando previsto: flutter build ipa --release"
-    fdk_info "Destino previsto: $dist_root/<app>/ios/ipa/<app>.ipa"
+    
+    local flavor_flag=""
+    [[ -n "$flavor" ]] && flavor_flag=" --flavor $flavor"
+    local dart_define_flag=""
+    [[ -n "$dart_define_from_file" ]] && dart_define_flag=" --dart-define-from-file=$dart_define_from_file"
+    
+    fdk_info "Comando previsto: flutter build ipa --release${flavor_flag}${dart_define_flag}"
+    
+    local ipa_name
+    if [[ -n "$flavor" ]]; then
+      local app_name
+      app_name="$(fdk_project_name "$app_dir/pubspec.yaml")"
+      ipa_name="${app_name}-${flavor}.ipa"
+    else
+      ipa_name="Runner.ipa"
+    fi
+    fdk_info "Destino previsto: $dist_root/<app>/ios/ipa/$ipa_name"
     return 0
   fi
 
@@ -374,9 +443,19 @@ fdk_build_ios() {
 
   fdk_section "Build IPA"
 
+  local -a build_cmd=(flutter build ipa --release)
+
+  if [[ -n "$flavor" ]]; then
+    build_cmd+=(--flavor "$flavor")
+  fi
+
+  if [[ -n "$dart_define_from_file" ]]; then
+    build_cmd+=(--dart-define-from-file="$dart_define_from_file")
+  fi
+
   fdk_info "Gerando IPA release..."
 
-  if ! flutter build ipa --release; then
+  if ! "${build_cmd[@]}"; then
     fdk_error "Falha ao gerar IPA."
     return 1
   fi
@@ -388,9 +467,18 @@ fdk_build_ios() {
   local ipa_source=""
   local candidate
 
-  for candidate in build/ios/ipa/*.ipa; do
-    [[ -f "$candidate" ]] && ipa_source="$candidate"
-  done
+  # Com flavor, o IPA fica em build/ios/ipa/<app>-<flavor>.ipa
+  # Sem flavor, fica em build/ios/ipa/Runner.ipa
+  if [[ -n "$flavor" ]]; then
+    local expected_ipa="build/ios/ipa/${app_name}-${flavor}.ipa"
+    [[ -f "$expected_ipa" ]] && ipa_source="$expected_ipa"
+  fi
+
+  if [[ -z "$ipa_source" ]]; then
+    for candidate in build/ios/ipa/*.ipa; do
+      [[ -f "$candidate" ]] && ipa_source="$candidate"
+    done
+  fi
 
   if [[ -z "$ipa_source" ]]; then
     fdk_warning "Build concluído, mas o IPA não foi localizado."
