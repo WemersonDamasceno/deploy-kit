@@ -77,9 +77,13 @@ case "${1:-help}" in
         shift 2
         fdk_build_ios "$@"
         ;;
+      all)
+        shift 2
+        fdk_build_all "$@"
+        ;;
       *)
         fdk_error "Plataforma inválida ou não informada."
-        fdk_info "Uso: flutter-deploy build <android|ios>"
+        fdk_info "Uso: flutter-deploy build <android|ios|all>"
         exit 1
         ;;
     esac

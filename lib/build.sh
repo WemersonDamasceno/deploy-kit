@@ -508,3 +508,45 @@ fdk_build_ios() {
   fdk_info "Tamanho: $(du -h "$output_file" | awk '{print $1}')"
   fdk_info "Data: $(date '+%d/%m/%Y %H:%M:%S')"
 }
+
+# Build both Android (AAB) and iOS (IPA) in one command.
+# Uso: fdk_build_all [--dry-run]
+fdk_build_all() {
+  fdk_section "Flutter Deploy Kit - Build All (Android + iOS)"
+
+  local dry_run=false
+  local arg
+
+  for arg in "$@"; do
+    case "$arg" in
+      --dry-run)
+        dry_run=true
+        ;;
+      *)
+        fdk_error "Argumento desconhecido: $arg"
+        return 1
+        ;;
+    esac
+  done
+
+  # Build Android AAB
+  fdk_info "Iniciando build Android (AAB)..."
+  if ! fdk_build_android --aab ${dry_run:+--dry-run}; then
+    fdk_error "Build Android falhou."
+    return 1
+  fi
+
+  # Build iOS IPA (only on macOS)
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    fdk_info "Iniciando build iOS (IPA)..."
+    if ! fdk_build_ios ${dry_run:+--dry-run}; then
+      fdk_error "Build iOS falhou."
+      return 1
+    fi
+  else
+    fdk_warning "Build iOS ignorado (requer macOS)."
+  fi
+
+  fdk_section "Build All Finalizado"
+  fdk_success "Todos os builds concluídos!"
+}
