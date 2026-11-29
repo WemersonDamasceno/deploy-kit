@@ -272,3 +272,151 @@ fdk_build_android() {
 
   fdk_success "Processo de build concluído!"
 }
+
+fdk_build_ios() {
+  fdk_section "Flutter Deploy Kit - iOS Build"
+
+  if [[ "$(uname -s)" != "Darwin" ]]; then
+    fdk_error "Build iOS só é possível no macOS."
+    return 1
+  fi
+
+  local caller_dir="$PWD"
+
+  # Configuração opcional do projeto (.flutter-deploy/config).
+  fdk_config_load || true
+
+  local dist_root="${FDK_CONFIG_OUTPUT_DIR:-dist}"
+
+  # ==========================================
+  # Detecta o aplicativo Flutter
+  # ==========================================
+
+  if ! fdk_detect_app_dir ios; then
+    return 1
+  fi
+
+  local app_dir="$FDK_APP_DIR"
+
+  fdk_success "Aplicativo localizado: $app_dir"
+
+  # ==========================================
+  # Interpretação dos argumentos
+  # ==========================================
+
+  local dry_run=false
+  local arg
+
+  for arg in "$@"; do
+    case "$arg" in
+      --dry-run)
+        dry_run=true
+        ;;
+      *)
+        fdk_error "Argumento desconhecido: $arg"
+        return 1
+        ;;
+    esac
+  done
+
+  # ==========================================
+  # Modo de simulação
+  # ==========================================
+
+  if [[ "$dry_run" == true ]]; then
+    fdk_info "Modo de simulação ativado."
+    fdk_info "Diretório do aplicativo: $app_dir"
+    fdk_info "Comando previsto: flutter pub get"
+    fdk_info "Comando previsto: flutter build ipa --release"
+    fdk_info "Destino previsto: $dist_root/<app>/ios/ipa/<app>.ipa"
+    return 0
+  fi
+
+  # ==========================================
+  # Acessa o aplicativo
+  # ==========================================
+
+  cd "$app_dir" || {
+    fdk_error "Não foi possível acessar o diretório do aplicativo."
+    return 1
+  }
+
+  # ==========================================
+  # Dependências
+  # ==========================================
+
+  fdk_section "Dependências"
+
+  fdk_info "Executando flutter pub get..."
+
+  if ! flutter pub get; then
+    fdk_error "Falha ao obter dependências."
+    return 1
+  fi
+
+  fdk_success "Dependências atualizadas."
+
+  # ==========================================
+  # Identifica o nome do aplicativo
+  # ==========================================
+
+  local app_name
+  app_name="$(fdk_project_name pubspec.yaml)"
+
+  if [[ -z "$app_name" ]]; then
+    fdk_error "Não foi possível identificar o nome do aplicativo."
+    return 1
+  fi
+
+  # ==========================================
+  # Build IPA
+  # ==========================================
+
+  fdk_section "Build IPA"
+
+  fdk_info "Gerando IPA release..."
+
+  if ! flutter build ipa --release; then
+    fdk_error "Falha ao gerar IPA."
+    return 1
+  fi
+
+  # ==========================================
+  # Localiza e copia o IPA
+  # ==========================================
+
+  local ipa_source=""
+  local candidate
+
+  for candidate in build/ios/ipa/*.ipa; do
+    [[ -f "$candidate" ]] && ipa_source="$candidate"
+  done
+
+  if [[ -z "$ipa_source" ]]; then
+    fdk_warning "Build concluído, mas o IPA não foi localizado."
+    fdk_info "Verifique: build/ios/ipa/"
+    return 1
+  fi
+
+  fdk_success "IPA gerado com sucesso!"
+
+  local output_dir="$caller_dir/$dist_root/$app_name/ios/ipa"
+  local output_file="$output_dir/$(basename "$ipa_source")"
+
+  if ! mkdir -p "$output_dir"; then
+    fdk_error "Não foi possível criar o diretório de saída do IPA."
+    return 1
+  fi
+
+  if ! cp "$ipa_source" "$output_file"; then
+    fdk_error "Falha ao copiar IPA para dist."
+    return 1
+  fi
+
+  fdk_success "IPA copiado para dist!"
+  fdk_info "Aplicativo: $app_name"
+  fdk_info "Origem: $ipa_source"
+  fdk_info "Destino: $output_file"
+  fdk_info "Tamanho: $(du -h "$output_file" | awk '{print $1}')"
+  fdk_info "Data: $(date '+%d/%m/%Y %H:%M:%S')"
+}

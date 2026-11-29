@@ -94,6 +94,18 @@ terminal (CI), informe `--apk`, `--aab` ou `--both`.
 O fluxo executa `flutter pub get`, depois `flutter build`, e copia o resultado
 para o diretório de saída.
 
+### `flutter-deploy build ios`
+
+Gera o IPA do iOS. **Requer macOS, Xcode e assinatura configurada** no projeto.
+
+```bash
+flutter-deploy build ios
+flutter-deploy build ios --dry-run
+```
+
+O fluxo executa `flutter pub get` e `flutter build ipa --release`, e copia o
+IPA de `build/ios/ipa/` para `<OUTPUT_DIR>/<app>/ios/ipa/`.
+
 ### `flutter-deploy publish android`
 
 Publica o App Bundle no Google Play usando [fastlane](https://fastlane.tools)
@@ -140,6 +152,55 @@ export PLAY_STORE_JSON_KEY="/caminho/para/play-service-account.json"
 
 A variável `PLAY_STORE_JSON_KEY` tem prioridade sobre o config.
 
+### `flutter-deploy publish ios`
+
+Publica o IPA no TestFlight usando [fastlane](https://fastlane.tools)
+(`pilot`). **Requer macOS** e uma App Store Connect API key.
+
+```bash
+flutter-deploy publish ios --dry-run
+flutter-deploy publish ios
+flutter-deploy publish ios --yes
+```
+
+| Flag                | Descrição                                                  |
+| ------------------- | ---------------------------------------------------------- |
+| `--ipa <caminho>`   | Usa um IPA específico (padrão: o último gerado em `dist/`)  |
+| `--bundle-id <id>`  | Sobrescreve o bundle id detectado                          |
+| `--dry-run`         | Mostra o comando do fastlane sem publicar                  |
+| `--yes`, `-y`       | Publica sem confirmação (necessário em CI)                 |
+
+O bundle id é detectado do `ios/Runner.xcodeproj/project.pbxproj`.
+
+O app precisa já existir no App Store Connect — o TestFlight não cria o
+registro do app automaticamente.
+
+#### Configurando a App Store Connect API key
+
+1. Em **App Store Connect → Users and Access → Keys**, crie uma API key com
+   acesso de **App Manager**.
+2. Baixe o arquivo `.p8` (só pode ser baixado uma vez).
+3. Anote o **Key ID** e o **Issuer ID**.
+4. Configure via config ou ambiente:
+
+```bash
+# .flutter-deploy/config
+ASC_KEY_ID="ABC123DEFG"
+ASC_ISSUER_ID="00000000-0000-0000-0000-000000000000"
+ASC_KEY_PATH="$HOME/.config/flutter-deploy/AuthKey_ABC123DEFG.p8"
+```
+
+```bash
+# ou no ambiente (recomendado em CI)
+export APP_STORE_CONNECT_KEY_ID="ABC123DEFG"
+export APP_STORE_CONNECT_ISSUER_ID="00000000-0000-0000-0000-000000000000"
+export APP_STORE_CONNECT_KEY_PATH="/caminho/AuthKey_ABC123DEFG.p8"
+```
+
+Se você já tiver o JSON combinado da API key, aponte `ASC_API_KEY_PATH`
+(config) ou `APP_STORE_CONNECT_API_KEY_PATH` (ambiente). Nesse caso, o kit não
+monta o JSON a partir do `.p8`.
+
 ### `flutter-deploy version`
 
 Exibe a versão do kit.
@@ -167,22 +228,37 @@ ANDROID_TRACK="internal"
 
 # Caminho para o JSON da service account do Google Play.
 PLAY_JSON_KEY=""
+
+# Bundle ID do iOS. Vazio = detectar do projeto Xcode.
+IOS_BUNDLE_ID=""
+
+# App Store Connect API key (TestFlight).
+ASC_KEY_ID=""
+ASC_ISSUER_ID=""
+ASC_KEY_PATH=""
+ASC_API_KEY_PATH=""
 ```
 
-| Chave             | Padrão       | Descrição                                                     |
-| ----------------- | ------------ | ------------------------------------------------------------- |
-| `APP_DIR`         | `""`         | Caminho do app Flutter. Vazio faz a detecção automática.      |
-| `OUTPUT_DIR`      | `"dist"`     | Onde os artefatos são gravados, relativo à raiz do projeto.   |
-| `ANDROID_PACKAGE` | `""`         | `applicationId` do app. Vazio detecta do `build.gradle`.      |
-| `ANDROID_TRACK`   | `"internal"` | Track padrão de publicação no Google Play.                    |
-| `PLAY_JSON_KEY`   | `""`         | Caminho do JSON da service account do Google Play.            |
+| Chave              | Padrão       | Descrição                                                    |
+| ------------------ | ------------ | ------------------------------------------------------------ |
+| `APP_DIR`          | `""`         | Caminho do app Flutter. Vazio faz a detecção automática.     |
+| `OUTPUT_DIR`       | `"dist"`     | Onde os artefatos são gravados, relativo à raiz do projeto.  |
+| `ANDROID_PACKAGE`  | `""`         | `applicationId` do app. Vazio detecta do `build.gradle`.     |
+| `ANDROID_TRACK`    | `"internal"` | Track padrão de publicação no Google Play.                   |
+| `PLAY_JSON_KEY`    | `""`         | Caminho do JSON da service account do Google Play.           |
+| `IOS_BUNDLE_ID`    | `""`         | Bundle ID do iOS. Vazio detecta do `project.pbxproj`.        |
+| `ASC_KEY_ID`       | `""`         | Key ID da App Store Connect API key.                         |
+| `ASC_ISSUER_ID`    | `""`         | Issuer ID da App Store Connect API key.                      |
+| `ASC_KEY_PATH`     | `""`         | Caminho do arquivo `.p8`.                                    |
+| `ASC_API_KEY_PATH` | `""`         | JSON pronto da API key (alternativa às três chaves acima).   |
 
 O arquivo é lido por um parser restrito: **não é executado como shell**. Não
 armazene segredos nele.
 
 ## Monorepos
 
-O `build` procura apps em `apps/*` que tenham `pubspec.yaml` e `android/`.
+O `build` procura apps em `apps/*` que tenham `pubspec.yaml` e o diretório da
+plataforma (`android/` ou `ios/`).
 
 - **Um app encontrado:** usa automaticamente.
 - **Vários apps encontrados:** o build para e pede para definir `APP_DIR`.
@@ -200,9 +276,12 @@ APP_DIR="apps/app_b"
 ## Saída dos artefatos
 
 ```text
-<OUTPUT_DIR>/<app>/android/
-├── apk/app-release.apk
-└── aab/app-release.aab
+<OUTPUT_DIR>/<app>/
+├── android/
+│   ├── apk/app-release.apk
+│   └── aab/app-release.aab
+└── ios/
+    └── ipa/<app>.ipa
 ```
 
 Exemplo com os padrões:
@@ -210,6 +289,7 @@ Exemplo com os padrões:
 ```text
 dist/meu_app/android/apk/app-release.apk
 dist/meu_app/android/aab/app-release.aab
+dist/meu_app/ios/ipa/Runner.ipa
 ```
 
 ## CI no Bitbucket Pipelines
@@ -241,6 +321,9 @@ pipelines:
 Guarde o JSON da service account em **Repository settings → Repository
 variables** como uma variável protegida/marcada, e não no repositório.
 
+> iOS não roda nos runners Linux padrão do Bitbucket Pipelines. Para build e
+> publicação iOS, use um runner self-hosted em macOS.
+
 ## Desenvolvimento
 
 Verificação de sintaxe e lint (usa `shellcheck` se estiver instalado):
@@ -256,15 +339,15 @@ bin/flutter-deploy   # entrypoint do CLI
 lib/core.sh          # mensagens, helpers e config
 lib/init.sh          # comando init
 lib/doctor.sh        # comando doctor
-lib/build.sh         # comando build
-lib/publish.sh       # comando publish (fastlane supply)
+lib/build.sh         # comandos build android/ios
+lib/publish.sh       # comandos publish (fastlane supply/pilot)
 scripts/lint.sh      # lint
 ```
 
 ## Limitações atuais
 
-- Apenas Android. iOS está no roadmap.
-- Publicação apenas no Google Play (App Store ainda não).
+- iOS exige macOS, Xcode e assinatura configurada no projeto.
+- A publicação iOS vai apenas para o TestFlight (App Store ainda não).
 - Os artefatos usam o nome padrão do Flutter (`app-release.*`); versionamento
   no nome do arquivo ainda não é feito.
 - O `publish` envia apenas o binário; metadados, screenshots e changelogs do

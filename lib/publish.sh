@@ -202,28 +202,17 @@ fdk_publish_android() {
     return 1
   fi
 
-  if [[ "$assume_yes" != true ]]; then
-    if [[ ! -t 0 ]]; then
-      fdk_error "Confirmação necessária em modo não interativo."
-      fdk_info "Use --yes para publicar sem confirmação."
+  fdk_confirm "Publicar no track '$track'?" "$assume_yes"
+  case $? in
+    0) ;;
+    1)
+      fdk_info "Publicação cancelada."
+      return 0
+      ;;
+    *)
       return 1
-    fi
-
-    local answer
-
-    if ! read -r -p "Publicar no track '$track'? [s/N] " answer; then
-      fdk_error "Não foi possível ler a confirmação."
-      return 1
-    fi
-
-    case "$answer" in
-      s|S|y|Y|sim|Sim|SIM) ;;
-      *)
-        fdk_info "Publicação cancelada."
-        return 0
-        ;;
-    esac
-  fi
+      ;;
+  esac
 
   # ==========================================
   # Publicação
@@ -239,4 +228,273 @@ fdk_publish_android() {
   fi
 
   fdk_success "Publicação concluída no track '$track'!"
+}
+
+# Monta o JSON de api_key da App Store Connect a partir de um .p8.
+# Uso: fdk_write_asc_api_key_json <key_id> <issuer_id> <p8_path> <out_path>
+fdk_write_asc_api_key_json() {
+  local key_id="$1"
+  local issuer_id="$2"
+  local p8_path="$3"
+  local out_path="$4"
+  local key_content
+
+  key_content="$(awk '{printf "%s\\n", $0}' "$p8_path")"
+
+  (
+    umask 077
+    cat > "$out_path" <<JSON
+{
+  "key_id": "$key_id",
+  "issuer_id": "$issuer_id",
+  "key": "$key_content",
+  "in_house": false
+}
+JSON
+  )
+}
+
+# Publica o IPA no TestFlight usando fastlane pilot.
+fdk_publish_ios() {
+  fdk_section "Flutter Deploy Kit - iOS Publish"
+
+  if [[ "$(uname -s)" != "Darwin" ]]; then
+    fdk_error "Publicação iOS só é possível no macOS."
+    return 1
+  fi
+
+  local caller_dir="$PWD"
+  local ipa_override=""
+  local bundle_override=""
+  local dry_run=false
+  local assume_yes=false
+
+  # ==========================================
+  # Interpretação dos argumentos
+  # ==========================================
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --ipa)
+        ipa_override="${2:-}"
+
+        if [[ -z "$ipa_override" ]]; then
+          fdk_error "--ipa exige um caminho."
+          return 1
+        fi
+
+        shift 2
+        ;;
+
+      --bundle-id)
+        bundle_override="${2:-}"
+
+        if [[ -z "$bundle_override" ]]; then
+          fdk_error "--bundle-id exige um valor."
+          return 1
+        fi
+
+        shift 2
+        ;;
+
+      --dry-run)
+        dry_run=true
+        shift
+        ;;
+
+      --yes|-y)
+        assume_yes=true
+        shift
+        ;;
+
+      *)
+        fdk_error "Argumento desconhecido: $1"
+        return 1
+        ;;
+    esac
+  done
+
+  # ==========================================
+  # Configuração e projeto
+  # ==========================================
+
+  fdk_config_load || true
+
+  local dist_root="${FDK_CONFIG_OUTPUT_DIR:-dist}"
+
+  if ! fdk_detect_app_dir ios; then
+    return 1
+  fi
+
+  local app_dir="$FDK_APP_DIR"
+  local app_name
+  app_name="$(fdk_project_name "$app_dir/pubspec.yaml")"
+
+  if [[ -z "$app_name" ]]; then
+    fdk_error "Não foi possível identificar o nome do aplicativo."
+    return 1
+  fi
+
+  # ==========================================
+  # Resolve o IPA
+  # ==========================================
+
+  local ipa_path="$ipa_override"
+
+  if [[ -z "$ipa_path" ]]; then
+    local dist_ipa_dir="$caller_dir/$dist_root/$app_name/ios/ipa"
+    local flutter_ipa_dir="$app_dir/build/ios/ipa"
+    local candidate
+
+    for candidate in "$dist_ipa_dir"/*.ipa "$flutter_ipa_dir"/*.ipa; do
+      [[ -f "$candidate" ]] && ipa_path="$candidate"
+    done
+
+    if [[ -z "$ipa_path" ]]; then
+      fdk_error "IPA não encontrado."
+      fdk_info "Rode antes: flutter-deploy build ios"
+      return 1
+    fi
+  fi
+
+  if [[ ! -f "$ipa_path" ]]; then
+    fdk_error "IPA não encontrado: $ipa_path"
+    return 1
+  fi
+
+  # ==========================================
+  # Bundle ID
+  # ==========================================
+
+  local bundle_id="$bundle_override"
+
+  if [[ -z "$bundle_id" ]]; then
+    bundle_id="${FDK_CONFIG_IOS_BUNDLE_ID:-}"
+  fi
+
+  if [[ -z "$bundle_id" ]]; then
+    bundle_id="$(fdk_ios_bundle_id "$app_dir")"
+  fi
+
+  if [[ -z "$bundle_id" ]]; then
+    fdk_error "Não foi possível identificar o bundle id do iOS."
+    fdk_info "Defina IOS_BUNDLE_ID em .flutter-deploy/config."
+    return 1
+  fi
+
+  # ==========================================
+  # Credencial da App Store Connect
+  # ==========================================
+
+  local api_key_path="${APP_STORE_CONNECT_API_KEY_PATH:-${FDK_CONFIG_ASC_API_KEY_PATH:-}}"
+  local key_id="${APP_STORE_CONNECT_KEY_ID:-${FDK_CONFIG_ASC_KEY_ID:-}}"
+  local issuer_id="${APP_STORE_CONNECT_ISSUER_ID:-${FDK_CONFIG_ASC_ISSUER_ID:-}}"
+  local key_path="${APP_STORE_CONNECT_KEY_PATH:-${FDK_CONFIG_ASC_KEY_PATH:-}}"
+
+  api_key_path="${api_key_path/#\~/$HOME}"
+  key_path="${key_path/#\~/$HOME}"
+
+  if [[ -n "$api_key_path" ]]; then
+    if [[ ! -f "$api_key_path" ]]; then
+      fdk_error "Arquivo de credencial não encontrado: $api_key_path"
+      return 1
+    fi
+  else
+    if [[ -z "$key_id" || -z "$issuer_id" || -z "$key_path" ]]; then
+      fdk_error "Credencial da App Store Connect não configurada."
+      fdk_info "Defina ASC_KEY_ID, ASC_ISSUER_ID e ASC_KEY_PATH (.p8)"
+      fdk_info "ou ASC_API_KEY_PATH (JSON pronto)."
+      return 1
+    fi
+
+    if [[ ! -f "$key_path" ]]; then
+      fdk_error "Chave .p8 não encontrada: $key_path"
+      return 1
+    fi
+  fi
+
+  # ==========================================
+  # Resumo
+  # ==========================================
+
+  fdk_section "Resumo da Publicação"
+
+  fdk_info "Aplicativo: $app_name"
+  fdk_info "Bundle ID: $bundle_id"
+  fdk_info "IPA: $ipa_path"
+  fdk_info "Destino: TestFlight"
+
+  if [[ -n "$api_key_path" ]]; then
+    fdk_info "Credencial: $api_key_path"
+  else
+    fdk_info "Credencial: $key_path (key_id: $key_id)"
+  fi
+
+  if [[ "$dry_run" == true ]]; then
+    fdk_info "Modo de simulação ativado."
+    fdk_info "Comando previsto: fastlane pilot upload --ipa $ipa_path --app_identifier $bundle_id --api_key_path <json>"
+    return 0
+  fi
+
+  # ==========================================
+  # Verificações finais
+  # ==========================================
+
+  if ! fdk_command_exists fastlane; then
+    fdk_error "fastlane não encontrado."
+    fdk_info "Instale com: brew install fastlane (ou gem install fastlane)."
+    return 1
+  fi
+
+  fdk_confirm "Publicar no TestFlight?" "$assume_yes"
+  case $? in
+    0) ;;
+    1)
+      fdk_info "Publicação cancelada."
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+
+  # ==========================================
+  # Publicação
+  # ==========================================
+
+  local cleanup_key=false
+
+  if [[ -z "$api_key_path" ]]; then
+    api_key_path="$(mktemp "${TMPDIR:-/tmp}/fdk-asc.XXXXXX")" || {
+      fdk_error "Não foi possível criar arquivo temporário."
+      return 1
+    }
+
+    cleanup_key=true
+
+    if ! fdk_write_asc_api_key_json "$key_id" "$issuer_id" "$key_path" "$api_key_path"; then
+      rm -f "$api_key_path"
+      fdk_error "Não foi possível montar a credencial da App Store Connect."
+      return 1
+    fi
+  fi
+
+  fdk_section "Publicação"
+
+  fdk_info "Enviando IPA para o TestFlight..."
+
+  if ! fastlane pilot upload \
+      --ipa "$ipa_path" \
+      --app_identifier "$bundle_id" \
+      --api_key_path "$api_key_path"; then
+    [[ "$cleanup_key" == true ]] && rm -f "$api_key_path"
+    fdk_error "Falha ao publicar no TestFlight."
+    return 1
+  fi
+
+  if [[ "$cleanup_key" == true ]]; then
+    rm -f "$api_key_path"
+  fi
+
+  fdk_success "Publicação concluída no TestFlight!"
 }

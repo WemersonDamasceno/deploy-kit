@@ -22,8 +22,10 @@ fdk_init() {
     local dir
 
     for dir in apps/*; do
-      if [[ -d "$dir" && -f "$dir/pubspec.yaml" && -d "$dir/android" ]]; then
-        candidates+=("$dir")
+      if [[ -d "$dir" && -f "$dir/pubspec.yaml" ]]; then
+        if [[ -d "$dir/android" || -d "$dir/ios" ]]; then
+          candidates+=("$dir")
+        fi
       fi
     done
 
@@ -78,6 +80,16 @@ ANDROID_TRACK="internal"
 # Caminho para o JSON da service account do Google Play.
 # Em CI, prefira a variável de ambiente PLAY_STORE_JSON_KEY.
 PLAY_JSON_KEY=""
+
+# Bundle ID do iOS. Vazio = detectar do projeto Xcode.
+IOS_BUNDLE_ID=""
+
+# App Store Connect API key (TestFlight).
+# Use ASC_API_KEY_PATH para um JSON pronto, ou as três chaves abaixo.
+ASC_KEY_ID=""
+ASC_ISSUER_ID=""
+ASC_KEY_PATH=""
+ASC_API_KEY_PATH=""
 CONFIG
 
   if [[ $? -ne 0 ]]; then

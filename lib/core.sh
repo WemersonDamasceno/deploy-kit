@@ -87,6 +87,11 @@ fdk_config_load() {
   FDK_CONFIG_ANDROID_PACKAGE=""
   FDK_CONFIG_ANDROID_TRACK=""
   FDK_CONFIG_PLAY_JSON_KEY=""
+  FDK_CONFIG_IOS_BUNDLE_ID=""
+  FDK_CONFIG_ASC_KEY_ID=""
+  FDK_CONFIG_ASC_ISSUER_ID=""
+  FDK_CONFIG_ASC_KEY_PATH=""
+  FDK_CONFIG_ASC_API_KEY_PATH=""
 
   [[ -f "$config_file" ]] || return 1
 
@@ -111,6 +116,11 @@ fdk_config_load() {
       ANDROID_PACKAGE) FDK_CONFIG_ANDROID_PACKAGE="$value" ;;
       ANDROID_TRACK)   FDK_CONFIG_ANDROID_TRACK="$value" ;;
       PLAY_JSON_KEY)   FDK_CONFIG_PLAY_JSON_KEY="$value" ;;
+      IOS_BUNDLE_ID)   FDK_CONFIG_IOS_BUNDLE_ID="$value" ;;
+      ASC_KEY_ID)      FDK_CONFIG_ASC_KEY_ID="$value" ;;
+      ASC_ISSUER_ID)   FDK_CONFIG_ASC_ISSUER_ID="$value" ;;
+      ASC_KEY_PATH)    FDK_CONFIG_ASC_KEY_PATH="$value" ;;
+      ASC_API_KEY_PATH) FDK_CONFIG_ASC_API_KEY_PATH="$value" ;;
     esac
   done < "$config_file"
 
@@ -118,24 +128,31 @@ fdk_config_load() {
 }
 
 # Define FDK_APP_DIR a partir do config ou da detecção automática.
+# Uso: fdk_detect_app_dir [android|ios]
 # Requer fdk_config_load executado antes. Retorna 1 quando não encontra
 # um único app válido.
 fdk_detect_app_dir() {
+  local platform="${1:-android}"
+  local label="$platform"
+
+  [[ "$platform" == "android" ]] && label="Android"
+  [[ "$platform" == "ios" ]] && label="iOS"
+
   FDK_APP_DIR=""
 
   if [[ -n "${FDK_CONFIG_APP_DIR:-}" ]]; then
-    if [[ -d "$FDK_CONFIG_APP_DIR" && -f "$FDK_CONFIG_APP_DIR/pubspec.yaml" && -d "$FDK_CONFIG_APP_DIR/android" ]]; then
+    if [[ -d "$FDK_CONFIG_APP_DIR" && -f "$FDK_CONFIG_APP_DIR/pubspec.yaml" && -d "$FDK_CONFIG_APP_DIR/$platform" ]]; then
       FDK_APP_DIR="$FDK_CONFIG_APP_DIR"
       fdk_info "APP_DIR definido em .flutter-deploy/config: $FDK_APP_DIR"
       return 0
     fi
 
-    fdk_error "APP_DIR configurado não é um app Flutter válido: $FDK_CONFIG_APP_DIR"
+    fdk_error "APP_DIR configurado não é um app Flutter válido para $label: $FDK_CONFIG_APP_DIR"
     return 1
   fi
 
   # Projeto Flutter convencional.
-  if [[ -f "pubspec.yaml" && -d "android" ]]; then
+  if [[ -f "pubspec.yaml" && -d "$platform" ]]; then
     FDK_APP_DIR="."
     return 0
   fi
@@ -146,7 +163,7 @@ fdk_detect_app_dir() {
     local dir
 
     for dir in apps/*; do
-      if [[ -d "$dir" && -f "$dir/pubspec.yaml" && -d "$dir/android" ]]; then
+      if [[ -d "$dir" && -f "$dir/pubspec.yaml" && -d "$dir/$platform" ]]; then
         candidates+=("$dir")
       fi
     done
@@ -157,8 +174,8 @@ fdk_detect_app_dir() {
     fi
 
     if [[ ${#candidates[@]} -eq 0 ]]; then
-      fdk_error "Nenhum aplicativo Flutter com Android foi localizado."
-      fdk_info "Esperado: android/ ou apps/<app>/android."
+      fdk_error "Nenhum aplicativo Flutter com $label foi localizado."
+      fdk_info "Esperado: $platform/ ou apps/<app>/$platform."
       return 1
     fi
 
@@ -172,8 +189,8 @@ fdk_detect_app_dir() {
     return 1
   fi
 
-  fdk_error "Nenhum aplicativo Flutter com Android foi localizado."
-  fdk_info "Esperado: android/ ou apps/<app>/android."
+  fdk_error "Nenhum aplicativo Flutter com $label foi localizado."
+  fdk_info "Esperado: $platform/ ou apps/<app>/$platform."
   return 1
 }
 
@@ -195,4 +212,47 @@ fdk_android_package() {
   done
 
   return 1
+}
+
+# Lê o PRODUCT_BUNDLE_IDENTIFIER do projeto Xcode. Imprime o valor;
+# retorna 1 se ausente. Ignora o bundle dos testes.
+fdk_ios_bundle_id() {
+  local app_dir="${1:-.}"
+  local pbxproj="$app_dir/ios/Runner.xcodeproj/project.pbxproj"
+
+  [[ -f "$pbxproj" ]] || return 1
+
+  sed -nE 's/.*PRODUCT_BUNDLE_IDENTIFIER = "?([^";]+)"?;.*/\1/p' "$pbxproj" \
+    | grep -v 'RunnerTests' \
+    | grep -v '\$(' \
+    | head -n 1
+}
+
+# Pede confirmação ao usuário.
+# Retorna: 0 = sim, 1 = não, 2 = erro (non-TTY ou leitura falhou).
+fdk_confirm() {
+  local prompt="$1"
+  local assume_yes="${2:-false}"
+
+  if [[ "$assume_yes" == true ]]; then
+    return 0
+  fi
+
+  if [[ ! -t 0 ]]; then
+    fdk_error "Confirmação necessária em modo não interativo."
+    fdk_info "Use --yes para publicar sem confirmação."
+    return 2
+  fi
+
+  local answer
+
+  if ! read -r -p "$prompt [s/N] " answer; then
+    fdk_error "Não foi possível ler a confirmação."
+    return 2
+  fi
+
+  case "$answer" in
+    s|S|y|Y|sim|Sim|SIM) return 0 ;;
+    *) return 1 ;;
+  esac
 }

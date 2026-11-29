@@ -35,7 +35,9 @@ Comandos:
   init              Inicializa um projeto Flutter
   doctor            Diagnostica o ambiente de publicação
   build android      Gera o App Bundle Android (.aab)
+  build ios          Gera o IPA do iOS
   publish android    Publica o App Bundle no Google Play (fastlane)
+  publish ios        Publica o IPA no TestFlight (fastlane)
   version            Exibe a versão do kit
   help               Exibe esta ajuda
 
@@ -44,7 +46,9 @@ Exemplos:
   flutter-deploy init
   flutter-deploy doctor
   flutter-deploy build android
+  flutter-deploy build ios
   flutter-deploy publish android --track internal
+  flutter-deploy publish ios
   flutter-deploy version
 
 HELP
@@ -60,25 +64,39 @@ case "${1:-help}" in
     ;;
 
   build)
-    if [[ "${2:-}" == "android" ]]; then
-      shift 2
-      fdk_build_android "$@"
-    else
-      fdk_error "Plataforma inválida ou não informada."
-      fdk_info "Uso: flutter-deploy build android"
-      exit 1
-    fi
+    case "${2:-}" in
+      android)
+        shift 2
+        fdk_build_android "$@"
+        ;;
+      ios)
+        shift 2
+        fdk_build_ios "$@"
+        ;;
+      *)
+        fdk_error "Plataforma inválida ou não informada."
+        fdk_info "Uso: flutter-deploy build <android|ios>"
+        exit 1
+        ;;
+    esac
     ;;
 
   publish)
-    if [[ "${2:-}" == "android" ]]; then
-      shift 2
-      fdk_publish_android "$@"
-    else
-      fdk_error "Plataforma inválida ou não informada."
-      fdk_info "Uso: flutter-deploy publish android"
-      exit 1
-    fi
+    case "${2:-}" in
+      android)
+        shift 2
+        fdk_publish_android "$@"
+        ;;
+      ios)
+        shift 2
+        fdk_publish_ios "$@"
+        ;;
+      *)
+        fdk_error "Plataforma inválida ou não informada."
+        fdk_info "Uso: flutter-deploy publish <android|ios>"
+        exit 1
+        ;;
+    esac
     ;;
 
   version)
