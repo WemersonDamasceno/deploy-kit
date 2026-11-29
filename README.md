@@ -88,8 +88,8 @@ flutter-deploy build android --apk --dry-run
 | `--both`    | Gera os dois                                           |
 | `--dry-run` | Mostra o que seria executado, sem rodar o build        |
 
-Sem uma flag de formato, o comando abre um menu interativo. Em ambientes sem
-terminal (CI), informe `--apk`, `--aab` ou `--both`.
+Sem uma flag de formato, o comando abre um menu interativo. Em execuções sem
+terminal, informe `--apk`, `--aab` ou `--both`.
 
 O fluxo executa `flutter pub get`, depois `flutter build`, e copia o resultado
 para o diretório de saída.
@@ -123,7 +123,7 @@ flutter-deploy publish android --track production --yes
 | `--aab <caminho>` | Usa um AAB específico (padrão: o último gerado em `dist/`)       |
 | `--package <id>`  | Sobrescreve o `applicationId` detectado                         |
 | `--dry-run`       | Mostra o comando do fastlane sem publicar                       |
-| `--yes`, `-y`     | Publica sem confirmação (necessário em CI)                      |
+| `--yes`, `-y`     | Publica sem pedir confirmação                                   |
 
 O comando procura o AAB em `<OUTPUT_DIR>/<app>/android/aab/app-release.aab`
 e, se não existir, em `build/app/outputs/bundle/release/app-release.aab`.
@@ -146,7 +146,7 @@ PLAY_JSON_KEY="$HOME/.config/flutter-deploy/play-service-account.json"
 ```
 
 ```bash
-# ou no ambiente (recomendado em CI)
+# ou no ambiente (útil para não deixar o caminho fixo no config)
 export PLAY_STORE_JSON_KEY="/caminho/para/play-service-account.json"
 ```
 
@@ -168,7 +168,7 @@ flutter-deploy publish ios --yes
 | `--ipa <caminho>`   | Usa um IPA específico (padrão: o último gerado em `dist/`)  |
 | `--bundle-id <id>`  | Sobrescreve o bundle id detectado                          |
 | `--dry-run`         | Mostra o comando do fastlane sem publicar                  |
-| `--yes`, `-y`       | Publica sem confirmação (necessário em CI)                 |
+| `--yes`, `-y`       | Publica sem pedir confirmação                              |
 
 O bundle id é detectado do `ios/Runner.xcodeproj/project.pbxproj`.
 
@@ -191,7 +191,7 @@ ASC_KEY_PATH="$HOME/.config/flutter-deploy/AuthKey_ABC123DEFG.p8"
 ```
 
 ```bash
-# ou no ambiente (recomendado em CI)
+# ou no ambiente (útil para não deixar os IDs fixos no config)
 export APP_STORE_CONNECT_KEY_ID="ABC123DEFG"
 export APP_STORE_CONNECT_ISSUER_ID="00000000-0000-0000-0000-000000000000"
 export APP_STORE_CONNECT_KEY_PATH="/caminho/AuthKey_ABC123DEFG.p8"
@@ -292,37 +292,36 @@ dist/meu_app/android/aab/app-release.aab
 dist/meu_app/ios/ipa/Runner.ipa
 ```
 
-## CI no Bitbucket Pipelines
+## Fluxo local
 
-Como o repositório fica no Bitbucket, use o **Bitbucket Pipelines**
-(`bitbucket-pipelines.yml` na raiz) — não é necessário GitHub Actions.
+O kit é para rodar **na sua máquina**, direto no terminal. Não precisa de CI,
+servidor, pipeline nem subir este projeto pra lugar nenhum.
 
-Exemplo rodando lint e publicação no track `internal`:
+Fluxo do dia a dia:
 
-```yaml
-image: atlassian/default-image:4
+```bash
+# Android
+flutter-deploy build android --aab
+flutter-deploy publish android --track internal
 
-pipelines:
-  branches:
-    main:
-      - step:
-          name: Lint
-          script:
-            - bash scripts/lint.sh
-      - step:
-          name: Publicar no Google Play
-          deployment: staging
-          script:
-            - export PLAY_STORE_JSON_KEY="$BITBUCKET_PIPELINES_PLAY_JSON_KEY"
-            - flutter-deploy build android --aab
-            - flutter-deploy publish android --track internal --yes
+# iOS
+flutter-deploy build ios
+flutter-deploy publish ios
 ```
 
-Guarde o JSON da service account em **Repository settings → Repository
-variables** como uma variável protegida/marcada, e não no repositório.
+O `build` gera o artefato em `dist/`, e o `publish` pega esse artefato e envia
+pelo fastlane. Cada passo pede confirmação antes de publicar.
 
-> iOS não roda nos runners Linux padrão do Bitbucket Pipelines. Para build e
-> publicação iOS, use um runner self-hosted em macOS.
+Credenciais ficam só na sua máquina:
+
+- Google Play: service account JSON apontada por `PLAY_JSON_KEY` no
+  `.flutter-deploy/config` (ou `PLAY_STORE_JSON_KEY` no ambiente).
+- App Store Connect: `.p8` + IDs em `ASC_KEY_ID`, `ASC_ISSUER_ID` e
+  `ASC_KEY_PATH` (ou um JSON pronto em `ASC_API_KEY_PATH`).
+
+O `init` adiciona `.flutter-deploy/` e `dist/` ao `.gitignore` do seu projeto
+(se ainda não estiverem lá). Os JSONs e chaves também ficam fora do controle de
+versão.
 
 ## Desenvolvimento
 

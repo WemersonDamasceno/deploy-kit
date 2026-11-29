@@ -78,7 +78,7 @@ ANDROID_PACKAGE=""
 ANDROID_TRACK="internal"
 
 # Caminho para o JSON da service account do Google Play.
-# Em CI, prefira a variável de ambiente PLAY_STORE_JSON_KEY.
+# Alternativa: variável de ambiente PLAY_STORE_JSON_KEY.
 PLAY_JSON_KEY=""
 
 # Bundle ID do iOS. Vazio = detectar do projeto Xcode.
@@ -97,11 +97,20 @@ CONFIG
     return 1
   fi
 
+  local ignored=false
+
+  fdk_gitignore_add ".flutter-deploy/" && ignored=true
+  fdk_gitignore_add "dist/" && ignored=true
+
   fdk_success "Projeto inicializado!"
   fdk_info "Projeto: $project_name"
   fdk_info "Configuração: $config_file"
 
   if [[ -n "$app_dir" ]]; then
     fdk_info "APP_DIR: $app_dir"
+  fi
+
+  if [[ "$ignored" == true ]]; then
+    fdk_info "Entradas adicionadas ao .gitignore."
   fi
 }

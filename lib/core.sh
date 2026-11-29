@@ -4,7 +4,7 @@
 # Flutter Deploy Kit - Core
 # ==========================================
 
-# Só usa cores quando a saída é um terminal (evita lixo em pipes/CI).
+# Só usa cores quando a saída é um terminal (evita lixo em pipes).
 if [[ -t 1 ]]; then
   FDK_GREEN='\033[0;32m'
   FDK_RED='\033[0;31m'
@@ -226,6 +226,25 @@ fdk_ios_bundle_id() {
     | grep -v 'RunnerTests' \
     | grep -v '\$(' \
     | head -n 1
+}
+
+# Garante uma entrada no .gitignore do diretório atual.
+# Retorna 0 se adicionou, 1 se já existia.
+fdk_gitignore_add() {
+  local entry="$1"
+  local gitignore=".gitignore"
+
+  if [[ -f "$gitignore" ]] && grep -qxF "$entry" "$gitignore"; then
+    return 1
+  fi
+
+  if [[ -s "$gitignore" ]]; then
+    printf '\n%s\n' "$entry" >> "$gitignore"
+  else
+    printf '%s\n' "$entry" > "$gitignore"
+  fi
+
+  return 0
 }
 
 # Pede confirmação ao usuário.
