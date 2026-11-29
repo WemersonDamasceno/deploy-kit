@@ -542,3 +542,78 @@ fdk_publish_ios() {
 
   fdk_success "Publicação concluída no TestFlight!"
 }
+
+# Deploy both platforms: build + publish Android and iOS.
+# Uso: fdk_deploy_all [--track <track>] [--dry-run] [--yes]
+fdk_deploy_all() {
+  fdk_section "Flutter Deploy Kit - Deploy All (Android + iOS)"
+
+  local track=""
+  local dry_run=false
+  local assume_yes=false
+  local arg
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --track)
+        track="${2:-}"
+        if [[ -z "$track" ]]; then
+          fdk_error "--track exige um valor."
+          return 1
+        fi
+        shift 2
+        ;;
+      --dry-run)
+        dry_run=true
+        shift
+        ;;
+      --yes|-y)
+        assume_yes=true
+        shift
+        ;;
+      *)
+        fdk_error "Argumento desconhecido: $1"
+        return 1
+        ;;
+    esac
+  done
+
+  local -a build_args=()
+  local -a publish_args=()
+
+  [[ "$dry_run" == true ]] && build_args+=(--dry-run)
+  [[ "$dry_run" == true ]] && publish_args+=(--dry-run)
+  [[ "$assume_yes" == true ]] && publish_args+=(--yes)
+  [[ -n "$track" ]] && publish_args+=(--track "$track")
+
+  # Android: build AAB + publish
+  fdk_info "=== Android ==="
+  if ! fdk_build_android --aab "${build_args[@]}"; then
+    fdk_error "Build Android falhou."
+    return 1
+  fi
+
+  if ! fdk_publish_android "${publish_args[@]}"; then
+    fdk_error "Publish Android falhou."
+    return 1
+  fi
+
+  # iOS: build IPA + publish (only on macOS)
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    fdk_info "=== iOS ==="
+    if ! fdk_build_ios "${build_args[@]}"; then
+      fdk_error "Build iOS falhou."
+      return 1
+    fi
+
+    if ! fdk_publish_ios "${publish_args[@]}"; then
+      fdk_error "Publish iOS falhou."
+      return 1
+    fi
+  else
+    fdk_warning "iOS ignorado (requer macOS)."
+  fi
+
+  fdk_section "Deploy All Finalizado"
+  fdk_success "Deploy concluído para ambas as plataformas!"
+}
